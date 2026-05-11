@@ -1,65 +1,64 @@
-# Qwik City App ⚡️
+# Qwik + React Router POC
 
-- [Qwik Docs](https://qwik.dev/)
-- [Discord](https://qwik.dev/chat)
-- [Qwik GitHub](https://github.com/QwikDev/qwik)
-- [@QwikDev](https://twitter.com/QwikDev)
-- [Vite](https://vitejs.dev/)
+A proof of concept exploring how Qwik City and React Router can coexist in a single app with soft navigation between them — no hard reloads, one build, one `index.html`.
 
----
+## Why
 
-## Project Structure
+Modern frontend teams often have existing React component ecosystems they want to preserve while adopting a faster, resumability-based framework like Qwik. This POC answers the question: **can you run Qwik and React Router side by side without giving up SPA-style navigation?**
 
-This project is using Qwik with [QwikCity](https://qwik.dev/qwikcity/overview/). QwikCity is just an extra set of tools on top of Qwik to make it easier to build a full site, including directory-based routing, layouts, and more.
+The answer is yes — Qwik City owns the shell and the `/` route, React Router owns everything under `/*`, and navigation between them is seamless because it's all one app.
 
-Inside your project, you'll see the following directory structure:
+## Architecture
 
 ```
-├── public/
-│   └── ...
-└── src/
-    ├── components/
-    │   └── ...
-    └── routes/
-        └── ...
+/                   → Qwik City (SSG, pre-rendered at build time)
+/*  (e.g /pikachu)  → Qwik City catch-all shell + React Router (client-side)
 ```
 
-- `src/routes`: Provides the directory-based routing, which can include a hierarchy of `layout.tsx` layout files, and an `index.tsx` file as the page. Additionally, `index.ts` files are endpoints. Please see the [routing docs](https://qwik.dev/qwikcity/routing/overview/) for more info.
+### How it works
 
-- `src/components`: Recommended directory for components.
+1. **Qwik City** handles routing at the framework level. The `/` route is a pure Qwik page, statically generated at build time.
 
-- `public`: Any static assets, like images, can be placed in the public directory. Please see the [Vite public directory](https://vitejs.dev/guide/assets.html#the-public-directory) for more info.
+2. **Catch-all route** (`src/routes/[...catchAll]/index.tsx`) catches every path that isn't `/`. It renders a minimal Qwik shell (back button) and mounts the React app.
 
-## Add Integrations and deployment
+3. **React Router** (`src/integrations/react/pokemon-router.tsx`) is wrapped with `qwikify$` and rendered as a Qwik island with `clientOnly: true` — it never runs on the server, avoiding `document is not defined` errors during SSG.
 
-Use the `pnpm qwik add` command to add additional integrations. Some examples of integrations includes: Cloudflare, Netlify or Express Server, and the [Static Site Generator (SSG)](https://qwik.dev/qwikcity/guides/static-site-generation/).
+4. **`createBrowserRouter`** is instantiated inside a `useState` initializer so it only runs in the browser, after hydration.
+
+5. **Route loaders** in React Router fetch data from the PokéAPI before rendering each route component.
+
+6. **`onStaticGenerate`** tells the SSG adapter which catch-all paths to pre-render as static HTML shells (`/pikachu`, `/charmander`). React hydrates and React Router takes over on the client.
+
+7. **Soft navigation**: clicking a `<Link>` from `/` to `/pikachu` is a Qwik City client-side navigation. Once inside `/*`, links between React routes are handled by React Router — no full page reloads anywhere.
+
+### Key files
+
+```
+src/
+├── routes/
+│   ├── index.tsx                        # Qwik-only home page (SSG)
+│   └── [...catchAll]/
+│       └── index.tsx                    # Shell for all /* routes + onStaticGenerate
+└── integrations/
+    └── react/
+        └── pokemon-router.tsx           # React Router wrapped with qwikify$
+adapters/
+└── static/
+    └── vite.config.ts                   # SSG adapter config
+```
+
+## Commands
 
 ```shell
-pnpm qwik add # or `pnpm qwik add`
+pnpm dev        # development server (SSR mode)
+pnpm build      # SSG build → outputs to dist/
+pnpm preview    # serve dist/ locally with static file server
 ```
 
-## Development
+## Stack
 
-Development mode uses [Vite's development server](https://vitejs.dev/). The `dev` command will server-side render (SSR) the output during development.
-
-```shell
-npm start # or `pnpm start`
-```
-
-> Note: during dev mode, Vite may request a significant number of `.js` files. This does not represent a Qwik production build.
-
-## Preview
-
-The preview command will create a production build of the client modules, a production build of `src/entry.preview.tsx`, and run a local server. The preview server is only for convenience to preview a production build locally and should not be used as a production server.
-
-```shell
-pnpm preview # or `pnpm preview`
-```
-
-## Production
-
-The production build will generate client and server modules by running both client and server build commands. The build command will use Typescript to run a type check on the source code.
-
-```shell
-pnpm build # or `pnpm build`
-```
+- [Qwik](https://qwik.dev/) + [Qwik City](https://qwik.dev/docs/qwikcity/)
+- [React 19](https://react.dev/) via [@builder.io/qwik-react](https://qwik.dev/docs/integrations/react/)
+- [React Router v7](https://reactrouter.com/) (data mode)
+- [PokéAPI](https://pokeapi.co/) for route loader data
+- [Vite](https://vitejs.dev/) + static SSG adapter
